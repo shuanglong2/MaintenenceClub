@@ -132,7 +132,7 @@ jobs:
             exit 1
           fi
 
-      - name: 编译 linux-x64 与 win-x64
+      - name: 编译 linux-x64
         run: |
           built="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           version="dev"
@@ -140,23 +140,18 @@ jobs:
             version="${GITHUB_REF_NAME}"
           fi
           meta="-X github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo.Version=${version} -X github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo.Commit=${GITHUB_SHA} -X github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo.Built=${built}"
-          mkdir -p Publish/linux-x64 Publish/win-x64
-          GOOS=linux GOARCH=amd64 go build \
-            -ldflags="${meta}" \
-            -o Publish/linux-x64/mclub ./Src/cmd/mclub
-          GOOS=windows GOARCH=amd64 go build -trimpath \
+          mkdir -p Publish/linux-x64
+          GOOS=linux GOARCH=amd64 go build -trimpath \
             -ldflags="-s -w -buildid= ${meta}" \
-            -o Publish/win-x64/mclub.exe ./Src/cmd/mclub
+            -o Publish/linux-x64/mclub ./Src/cmd/mclub
 
       - name: 检查编译结果
         run: |
           test -x Publish/linux-x64/mclub
-          test -f Publish/win-x64/mclub.exe
-          file Publish/linux-x64/mclub
-          file Publish/win-x64/mclub.exe
+          file Publish/linux-x64/mclub | tee "${RUNNER_TEMP}/linux-file.txt"
+          grep -q 'stripped' "${RUNNER_TEMP}/linux-file.txt"
           go version -m Publish/linux-x64/mclub | tee "${RUNNER_TEMP}/linux-version.txt" | grep -q "GOAMD64=v1"
-          go version -m Publish/win-x64/mclub.exe | grep -q "GOAMD64=v1"
-          ls -l Publish/linux-x64/mclub Publish/win-x64/mclub.exe | tee "${RUNNER_TEMP}/size.txt"
+          ls -l Publish/linux-x64/mclub | tee "${RUNNER_TEMP}/size.txt"
 
       - name: 记录体积
         run: |
@@ -208,9 +203,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: Publish
-          path: |
-            Publish/linux-x64/mclub
-            Publish/win-x64/mclub.exe
+          path: Publish/linux-x64/mclub
           if-no-files-found: error
 
   prune-cache:

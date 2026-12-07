@@ -43,13 +43,10 @@ jobs:
         run: |
           built="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           meta="-X github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo.Version=${GITHUB_REF_NAME} -X github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo.Commit=${GITHUB_SHA} -X github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo.Built=${built}"
-          mkdir -p Publish/linux-x64 Publish/win-x64
-          GOOS=linux GOARCH=amd64 go build \
-            -ldflags="${meta}" \
-            -o Publish/linux-x64/mclub ./Src/cmd/mclub
-          GOOS=windows GOARCH=amd64 go build -trimpath \
+          mkdir -p Publish/linux-x64
+          GOOS=linux GOARCH=amd64 go build -trimpath \
             -ldflags="-s -w -buildid= ${meta}" \
-            -o Publish/win-x64/mclub.exe ./Src/cmd/mclub
+            -o Publish/linux-x64/mclub ./Src/cmd/mclub
 
       - name: 发布
         env:
@@ -58,15 +55,13 @@ jobs:
           dist="${RUNNER_TEMP}/dist"
           mkdir -p "$dist"
           cp Publish/linux-x64/mclub "$dist/mclub-linux-x64"
-          cp Publish/win-x64/mclub.exe "$dist/mclub-win-x64.exe"
           (
             cd "$dist"
-            sha256sum mclub-linux-x64 mclub-win-x64.exe > SHA256SUMS
+            sha256sum mclub-linux-x64 > SHA256SUMS
           )
           gh release create "${GITHUB_REF_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "${GITHUB_REF_NAME}" \
             --generate-notes \
             "$dist/mclub-linux-x64" \
-            "$dist/mclub-win-x64.exe" \
             "$dist/SHA256SUMS"

@@ -60,6 +60,33 @@ const manualBody = `# 各角色常用操作
 1. 在人员页建立账号, 把初始密码交给本人, 需要时打开财务开关.
 2. 财务页记收入, 支出, 存入和取出. 作废必须写原因, 原记录会留着.
 3. 仅管理层可见的文档用来放内部约定.
+4. 状态页看磁盘和版本. 红色提示要当天处理.
+5. 换届时先建好新组长, 再把自己改成其他角色或退出. 资料和账都留着.
+`
+
+const manualWithBackup = `# 各角色常用操作
+
+## 组员
+
+1. 登录后在首页看自己的任务和近期活动.
+2. 在文档里查找仪器用法, 搜不到就问组长.
+3. 活动页报名, 到场后让负责人签到.
+4. 领用耗材前看库存数量, 不够就在任务里说明.
+5. 干完活写一条工作日志, 报修写维修记录.
+
+## 副组长
+
+1. 活动开始前建活动, 结束后写总结.
+2. 给任务指定负责人, 在看板上看进度.
+3. 盘点时按位置核对数量, 再确认盘点单.
+4. 维修记录里更换元件, 数量会自动扣库存.
+5. 看审计, 确认谁改了文档或库存.
+
+## 组长
+
+1. 在人员页建立账号, 把初始密码交给本人, 需要时打开财务开关.
+2. 财务页记收入, 支出, 存入和取出. 作废必须写原因, 原记录会留着.
+3. 仅管理层可见的文档用来放内部约定.
 4. 状态页看磁盘, 备份和版本. 红色提示要当天处理.
 5. 备份每天自动做. 每周在另一台电脑上再拉一份副本.
 6. 换届时先建好新组长, 再把自己改成其他角色或退出. 资料和账都留着.
@@ -92,7 +119,7 @@ const previousManualBody = `# 各角色常用操作
 5. 备份每天自动做. 每周在另一台电脑上再拉一份副本.
 `
 
-// EnsureWelcome 在还没有任何文档时放入两篇说明.
+// EnsureWelcome 在还没有任何文档时放入说明.
 func (s *Service) EnsureWelcome(ctx context.Context) error {
 	var count int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM docs.pages`).Scan(&count); err != nil {
@@ -112,7 +139,6 @@ func (s *Service) EnsureWelcome(ctx context.Context) error {
 	}
 	for _, item := range []struct{ title, body string }{
 		{welcomeTitle, welcomeBody},
-		{backupTitle, backupBody},
 	} {
 		var id int64
 		tokens := search.Join(item.title + "\n" + item.body)
@@ -130,14 +156,16 @@ VALUES ($1, 1, $2, $3, '系统')`, id, item.title, item.body); err != nil {
 	return tx.Commit(ctx)
 }
 
-// EnsureManual 补上各角色常用操作, 并在备份说明仍是旧文案时改成含上传快照的版本.
+// EnsureManual 补上各角色常用操作, 并作废仍是系统原文的备份说明.
 // 已经改过的页面不会被覆盖.
 func (s *Service) EnsureManual(ctx context.Context) error {
-	if err := s.refreshBackup(ctx); err != nil {
+	if err := s.retireBackup(ctx); err != nil {
 		return err
 	}
-	if err := s.replaceSeed(ctx, manualTitle, manualBody, previousManualBody); err != nil {
-		return err
+	for _, previous := range []string{manualWithBackup, previousManualBody} {
+		if err := s.replaceSeed(ctx, manualTitle, manualBody, previous); err != nil {
+			return err
+		}
 	}
 	var count int
 	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM docs.pages WHERE title = $1 AND voided_at IS NULL`, manualTitle).Scan(&count); err != nil {
@@ -174,8 +202,16 @@ VALUES ($1, 1, $2, $3, '系统')`, id, manualTitle, manualBody); err != nil {
 	return tx.Commit(ctx)
 }
 
-func (s *Service) refreshBackup(ctx context.Context) error {
-	return s.replaceSeed(ctx, backupTitle, backupBody, previousBackupBody)
+func (s *Service) retireBackup(ctx context.Context) error {
+	for _, body := range []string{backupBody, previousBackupBody} {
+		if _, err := s.pool.Exec(ctx, `
+UPDATE docs.pages
+SET voided_at = now(), void_reason = '已取消备份', updated_at = now()
+WHERE title = $1 AND body = $2 AND voided_at IS NULL`, backupTitle, body); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) replaceSeed(ctx context.Context, title, next, previous string) error {

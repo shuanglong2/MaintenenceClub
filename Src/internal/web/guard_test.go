@@ -150,7 +150,7 @@ func TestMemberBlockedFromManagement(t *testing.T) {
 		t.Fatalf("组长状态 %d %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, part := range []string{"系统状态", "磁盘剩余", "还没有备份记录", `href="/system"`} {
+	for _, part := range []string{"系统状态", "磁盘剩余", `href="/system"`} {
 		if !strings.Contains(body, part) {
 			t.Fatalf("缺少 %s", part)
 		}

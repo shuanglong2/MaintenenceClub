@@ -9,7 +9,7 @@ fi
 src="$(cd "$(dirname "$0")" && pwd)"
 
 apt-get update
-apt-get install -y postgresql-18 nginx curl rsync
+apt-get install -y postgresql-18 curl
 
 if ! id mclub >/dev/null 2>&1; then
   useradd --system --home-dir /srv/maintclub --shell /usr/sbin/nologin mclub
@@ -18,10 +18,7 @@ fi
 install -d -o mclub -g mclub -m 0750 \
   /srv/maintclub \
   /srv/maintclub/releases \
-  /srv/maintclub/uploads \
-  /srv/maintclub/backups \
-  /srv/maintclub/backups/db \
-  /srv/maintclub/backups/uploads
+  /srv/maintclub/uploads
 
 install -d -m 0755 /etc/mclub
 if [ ! -f /etc/mclub/mclub.env ]; then
@@ -47,21 +44,39 @@ install -m 0644 "$src/postgresql-mclub.conf" "$pgconf/90-mclub.conf"
 systemctl restart postgresql
 
 install -m 0644 "$src/mclub.service" /etc/systemd/system/mclub.service
-install -m 0755 "$src/backup.sh" /usr/local/sbin/mclub-backup
-install -m 0644 "$src/mclub-backup.service" /etc/systemd/system/mclub-backup.service
-install -m 0644 "$src/mclub-backup.timer" /etc/systemd/system/mclub-backup.timer
+systemctl disable --now mclub-backup.timer mclub-backup.service 2>/dev/null || true
+rm -f \
+  /etc/systemd/system/mclub-backup.service \
+  /etc/systemd/system/mclub-backup.timer \
+  /usr/local/sbin/mclub-backup
+rm -rf /srv/maintclub/backups
 systemctl daemon-reload
 systemctl enable mclub
-systemctl enable --now mclub-backup.timer
 
-install -d -m 0755 /etc/nginx/snippets
-install -m 0644 "$src/mclub-proxy.conf" /etc/nginx/snippets/mclub-proxy.conf
-install -m 0644 "$src/mclub-limit.conf" /etc/nginx/conf.d/mclub-limit.conf
-install -m 0644 "$src/mclub.nginx" /etc/nginx/sites-available/mclub
-ln -sfn /etc/nginx/sites-available/mclub /etc/nginx/sites-enabled/mclub
-rm -f /etc/nginx/sites-enabled/default
-nginx -t
-systemctl reload nginx
+if dpkg -s nginx >/dev/null 2>&1 || dpkg -s nginx-core >/dev/null 2>&1; then
+  systemctl disable --now nginx || true
+fi
+apt-get install -y caddy
+install -d -m 0755 /etc/caddy
+install -m 0644 "$src/Caddyfile" /etc/caddy/Caddyfile
+caddy validate --config /etc/caddy/Caddyfile
+systemctl enable caddy
+systemctl restart caddy
+purge=()
+for pkg in nginx nginx-core nginx-common nginx-extras; do
+  if dpkg -s "$pkg" >/dev/null 2>&1; then
+    purge+=("$pkg")
+  fi
+done
+if [ "${#purge[@]}" -gt 0 ]; then
+  apt-get purge -y "${purge[@]}"
+  apt-get autoremove -y
+fi
+rm -f \
+  /etc/nginx/sites-enabled/mclub \
+  /etc/nginx/sites-available/mclub \
+  /etc/nginx/snippets/mclub-proxy.conf \
+  /etc/nginx/conf.d/mclub-limit.conf
 
 echo "安装完成. 接下来用 deploy.sh 发布二进制."
 echo "请再确认: 未启用 amd64v3, 已设置交换分区, SSH 只允许密钥, ufw 只开放 22 和 80, 时间同步已开启."

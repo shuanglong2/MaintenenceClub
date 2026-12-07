@@ -45,11 +45,6 @@ fi
 install -d -o mclub -g mclub -m 0755 "$dest"
 install -m 0755 -o mclub -g mclub "$tmp/mclub" "$dest/mclub"
 
-mkdir -p "${root}/backups/db"
-if ! runuser -u mclub -- pg_dump -Fc -d mclub -f "${root}/backups/db/pre-${ver}.dump"; then
-  echo "数据库备份失败, 继续发布" >&2
-fi
-
 runuser -u mclub -- bash -c 'set -a; . /etc/mclub/mclub.env; set +a; exec "$1" migrate' -- "$dest/mclub"
 
 prev=""

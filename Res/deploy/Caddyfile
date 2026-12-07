@@ -1,0 +1,16 @@
+# 只监听 80. 不要写域名, 否则 Caddy 会去申请证书.
+:80 {
+	header {
+		-Server
+	}
+	encode gzip
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy 127.0.0.1:8080 {
+		header_up Host {http.request.host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

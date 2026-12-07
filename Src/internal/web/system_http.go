@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,8 +14,6 @@ import (
 	"github.com/shuanglong2/MaintenenceClub/Src/internal/people"
 	"github.com/shuanglong2/MaintenenceClub/Src/internal/shared/buildinfo"
 )
-
-const backupStatusPath = "/srv/maintclub/backups/LAST_STATUS"
 
 type systemView struct {
 	Version    string
@@ -30,9 +27,6 @@ type systemView struct {
 	UploadHigh bool
 	DBSize     string
 	DBConn     string
-	BackupAt   string
-	BackupOK   bool
-	BackupText string
 	Memory     string
 	CPU        string
 	Mem        string
@@ -71,13 +65,6 @@ type hostView struct {
 	RxPct    int
 	TxPct    int
 	ProcIO   string
-}
-
-type backupStatus struct {
-	At   string
-	OK   bool
-	Text string
-	Note string
 }
 
 func (s *server) systemLive(w http.ResponseWriter, r *http.Request) {
@@ -156,22 +143,12 @@ func (s *server) collectStatus(ctx context.Context) systemView {
 		view.DiskUsed = "未知"
 	}
 	view.DBSize, view.DBConn = s.databaseFacts(ctx)
-	backup := readBackupStatus(backupStatusPath)
-	view.BackupOK = backup.OK
-	view.BackupText = backup.Text
-	view.BackupAt = backup.At
-	if view.BackupAt == "" {
-		view.BackupAt = "无"
-	}
 	var notes []string
 	if view.DiskLow {
 		notes = append(notes, "磁盘剩余低于 15%")
 	}
 	if view.UploadHigh {
 		notes = append(notes, "上传占用已达到配额的 80%")
-	}
-	if backup.At != "" && !backup.OK {
-		notes = append(notes, "最近一次备份失败")
 	}
 	view.Warn = strings.Join(notes, ". ")
 	return view
@@ -264,46 +241,6 @@ func dirSize(root string) uint64 {
 		return nil
 	})
 	return total
-}
-
-func readBackupStatus(path string) backupStatus {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return backupStatus{Text: "还没有备份记录"}
-	}
-	return parseBackupStatus(string(data))
-}
-
-func parseBackupStatus(text string) backupStatus {
-	status := backupStatus{Text: "还没有备份记录"}
-	seen := false
-	for _, line := range strings.Split(text, "\n") {
-		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
-		if !ok {
-			continue
-		}
-		switch key {
-		case "result":
-			seen = true
-			status.OK = value == "ok"
-		case "at":
-			status.At = value
-		case "note":
-			status.Note = value
-		}
-	}
-	if !seen {
-		return status
-	}
-	if status.OK {
-		status.Text = "成功"
-		return status
-	}
-	status.Text = "失败"
-	if status.Note != "" {
-		status.Text = "失败: " + status.Note
-	}
-	return status
 }
 
 func diskLow(free, total uint64) bool {
